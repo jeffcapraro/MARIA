@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Coração de Partículas</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: radial-gradient(#1a1a1a, #0b0b0b); overflow: hidden; }
+    canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+    /* Texto central */
+    .love__you{
+      position: fixed; inset: 0;
+      display: grid; place-items: center;
+      pointer-events: none; /* não atrapalha cliques */
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, "My love", sans-serif;
+      color: #fa0000;
+      font-size: clamp(1.8rem, 6vw, 4rem);
+      font-weight: 700;
+      letter-spacing: .08em;
+      text-shadow: 0 0 15px #fa0000;
+      text-align: center;
+    }
+
+    /* brilho suave pulsando no texto */
+    @keyframes glow {
+      0%,100% { text-shadow: 0 0 8px #fa0000; transform: scale(1); }
+      50%     { text-shadow: 0 0 22px #ff4d4d; transform: scale(1.03); }
+    }
+    .love__you span { animation: glow 1.8s ease-in-out infinite; }
+
+    /* coraçõezinhos flutuando (decorativo) */
+    .floaters { position: fixed; inset: 0; pointer-events: none; }
+    .heart {
+      position: absolute; width: 12px; height: 12px; opacity: .4;
+      filter: drop-shadow(0 0 6px #ff3b3b);
+      animation: rise linear forwards;
+    }
+    .heart::before, .heart::after {
+      content:""; position:absolute; width:12px; height:12px; background:#ff3b3b; border-radius:50%;
+      left:0; top:0;
+    }
+    .heart::after { left:6px; }
+    .heart { transform: rotate(-45deg); background:#ff3b3b; border-radius:2px; }
+    @keyframes rise {
+      from { transform: translateY(0) rotate(-45deg) scale(.8); opacity:.0; }
+      10%  { opacity:.5; }
+      to   { transform: translateY(-110vh) rotate(-45deg) scale(1.2); opacity:0; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <div class="love__you"><span></span></div>
+  <div class="floaters" id="floaters"></div>
+
+  <script>
+    // === Configurações ===
+    const NAME_TEXT = "MARIA"; // troque aqui
+    const HEART_COLOR = "#ff2d55";
+    const PARTICLE_COUNT = 900;     // total de partículas
+    const HEART_SCALE_BASE = 10;     // escala do coração
+    const ATTRACTION = 0.06;         // força de atração para o alvo
+    const FRICTION = 0.90;           // desaceleração
+    const JITTER = 0.25;             // tremidinha
+
+    const canvas = document.getElementById("scene");
+    const ctx = canvas.getContext("2d");
+    let W, H, DPR;
+
+    function resize() {
+      DPR = Math.min(window.devicePixelRatio || 1, 2);
+      W = canvas.width  = Math.floor(innerWidth  * DPR);
+      H = canvas.height = Math.floor(innerHeight * DPR);
+    }
+    addEventListener("resize", resize, { passive:true });
+    resize();
+
+    // Fórmula paramétrica do coração (curva clássica)
+    function heartPoint(t) {
+      // t em [-Math.PI, Math.PI]
+      const x = 16 * Math.sin(t)**3;
+      const y = 13 * Math.cos(t) - 5 * Math.cos(2*t) - 2 * Math.cos(3*t) - Math.cos(4*t);
+      return { x, y };
+    }
+
+    // Gera alvos em forma de coração distribuindo t uniformemente
+    function buildHeartTargets(count, scale) {
+      const targets = [];
+      for (let i=0; i<count; i++) {
+        const t = -Math.PI + (2*Math.PI) * (i / count);
+        const p = heartPoint(t);
+        targets.push({
+          x: (W/2) + p.x * scale,
+          y: (H/2) - p.y * scale // invertendo Y para canvas
+        });
+      }
+      return targets;
+    }
+
+    // Partícula
+    class Dot {
+      constructor(x, y, tx, ty) {
+        this.x = x; this.y = y;
+        this.vx = (Math.random()-0.5)*3;
+        this.vy = (Math.random()-0.5)*3;
+        this.tx = tx; this.ty = ty;
+        this.size = 1 + Math.random()*1.2;
+        this.hue = 345 + Math.random()*20; // vermelho-rosado
+      }
+      step() {
+        // atração
+        const dx = this.tx - this.x;
+        const dy = this.ty - this.y;
+        this.vx += dx * ATTRACTION * 0.01;
+        this.vy += dy * ATTRACTION * 0.01;
+
+        // leve aleatoriedade
+        this.vx += (Math.random()-0.5)*JITTER;
+        this.vy += (Math.random()-0.5)*JITTER;
+
+        // atrito
+        this.vx *= FRICTION;
+        this.vy *= FRICTION;
+
+        // mover
+        this.x += this.vx;
+        this.y += this.vy;
+      }
+      draw(ctx) {
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.size, 0, Math.PI*2);
+        ctx.fillStyle = `hsl(${this.hue} 90% 60% / 0.9)`;
+        ctx.fill();
+      }
+    }
+
+    // Criação das partículas e targets
+    let scale = Math.min(W, H) / HEART_SCALE_BASE;
+    scale = Math.max(10, Math.min(scale, 28)); // limitar para não exagerar
+    const targets = buildHeartTargets(PARTICLE_COUNT, scale * 0.25);
+    const dots = targets.map(t => new Dot(
+      Math.random()*W, Math.random()*H, t.x, t.y
+    ));
+
+    // Glow composto
+    function drawGlowLayer() {
+      const grd = ctx.createRadialGradient(W/2, H/2, 10, W/2, H/2, Math.max(W,H)/1.2);
+      grd.addColorStop(0, "rgba(255,50,80,0.08)");
+      grd.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = grd;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // Texto por cima do coração (canvas, para glow extra)
+    function drawName() {
+      ctx.save();
+      ctx.font = `${Math.floor(Math.min(W,H)/8)}px Arial Black, Impact, system-ui`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.shadowColor = HEART_COLOR;
+      ctx.shadowBlur = 30;
+      ctx.fillStyle = "rgba(255,255,255,0.9)";
+      ctx.fillText(NAME_TEXT, W/2, H/2);
+      ctx.restore();
+    }
+
+    // Animação principal
+    function loop() {
+      ctx.clearRect(0, 0, W, H);
+
+      // leve rastro
+      ctx.globalAlpha = 0.15;
+      ctx.fillStyle = "#0b0b0b";
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalAlpha = 1;
+
+      // desenhar partículas
+      for (const d of dots) {
+        d.step();
+        d.draw(ctx);
+      }
+
+      drawGlowLayer();
+      drawName();
+      requestAnimationFrame(loop);
+    }
+    loop();
+
+    // Corações flutuantes decorativos
+    const floaters = document.getElementById("floaters");
+    function spawnFloater() {
+      const h = document.createElement("div");
+      h.className = "heart";
+      const left = Math.random()*100;
+      const dur  = 6 + Math.random()*6;
+      const delay = Math.random()*3;
+      h.style.left = left+"vw";
+      h.style.bottom = "-20px";
+      h.style.animationDuration = dur+"s";
+      h.style.animationDelay = delay+"s";
+      h.style.opacity = 0.2 + Math.random()*0.5;
+      floaters.appendChild(h);
+      setTimeout(() => floaters.removeChild(h), (dur+delay)*1000);
+    }
+    setInterval(spawnFloater, 450);
+  </script>
+</body>
+</html>
